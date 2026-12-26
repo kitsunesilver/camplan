@@ -14,8 +14,10 @@ Follow these conventions when adding features, fixing bugs, or refactoring **Cam
 - Provide compact agenda/list fallbacks on mobile for dense views like the monthly calendar.
 
 ## 2. Component & State Architecture
-- Keep components focused and single-purpose under `src/components/`.
-- Persist user session (`camplan_user`) and campaign data (`camplan_campaigns`) in `localStorage` via `useEffect` hooks in `src/App.jsx` until a backend API is connected.
+- Keep components focused and single-purpose under `src/components/`; shared primitives live in `src/components/ui/`.
+- Auth comes from Supabase (`src/hooks/useAuth.js`). Campaigns and tasks load through SWR (`src/hooks/useWorkspace.js`) and the query helpers in `src/lib/api.js`. Never persist app data in `localStorage`.
+- Supabase credentials are read in `src/lib/supabase.js`: `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` (the owner's own project) always take precedence over the `NEXT_PUBLIC_SUPABASE_*` values injected by the v0 integration. Keep that order.
+- Row Level Security scopes `campaigns` and `tasks` to `auth.uid()`. `user_id` defaults to `auth.uid()`, so payloads omit it and never filter rows by user on the client — RLS does that.
 - Always validate required fields (campaign name, start/end dates, task title, owner, due date) before saving.
 
 ## 3. Marketing Campaign Data Conventions
