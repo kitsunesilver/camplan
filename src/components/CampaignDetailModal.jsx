@@ -262,7 +262,7 @@ export default function CampaignDetailModal({
               <Users className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
               <p>
                 {canEdit
-                  ? 'This campaign was shared with you as an editor, so you can update its details and tasks.'
+                  ? 'This campaign was shared with you as an editor, so you can update its details, tasks and teammates.'
                   : 'This campaign was shared with you as a viewer, so it is read-only.'}
               </p>
             </div>
@@ -479,8 +479,8 @@ export default function CampaignDetailModal({
             </form>
             ) : (
               <p className="rounded-2xl border border-dashed border-line px-4 py-3.5 text-sm leading-relaxed text-muted">
-                You have view access. Ask the campaign owner for editor access
-                to add or change tasks.
+                You have view access. Ask the campaign owner or an editor for
+                access to add or change tasks.
               </p>
             )}
 
@@ -583,9 +583,10 @@ export default function CampaignDetailModal({
             )}
           </section>
 
-          {isOwner ? (
+          {canEdit ? (
             <CampaignSharing
               campaign={campaign}
+              campaignRole={role}
               currentUserEmail={currentUserEmail}
               onShare={onShare}
               onChangeRole={onChangeShareRole}
@@ -662,7 +663,8 @@ export default function CampaignDetailModal({
               <Users className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
               <p>
                 Leave <strong className="font-bold">{campaign.name}</strong>? You
-                will lose access until the owner shares it with you again.
+                will lose access until the owner or an editor shares it with
+                you again.
               </p>
             </div>
 

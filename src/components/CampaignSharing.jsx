@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { AlertCircle, Check, Loader2, Plus, Users, X } from 'lucide-react'
 import {
   SHARE_ROLE_DESCRIPTIONS,
+  SHARE_ROLE_LABELS,
   SHARE_ROLES,
   validateShareEmail,
 } from '../lib/campaigns'
@@ -13,6 +14,7 @@ const LABEL_CLASS = 'text-[11px] font-bold tracking-wide text-ink/70'
 
 export default function CampaignSharing({
   campaign,
+  campaignRole,
   currentUserEmail,
   onShare,
   onChangeRole,
@@ -32,6 +34,7 @@ export default function CampaignSharing({
   const [roleOverrides, setRoleOverrides] = useState({})
 
   const shares = campaign.shares ?? []
+  const selfEmail = currentUserEmail?.toLowerCase() ?? ''
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -63,6 +66,7 @@ export default function CampaignSharing({
 
   async function handleRoleChange(share, nextRole) {
     setListError('')
+    setJustShared('')
     setPendingRoleIds((previous) => [...previous, share.id])
     setRoleOverrides((previous) => ({ ...previous, [share.id]: nextRole }))
     try {
@@ -82,6 +86,7 @@ export default function CampaignSharing({
 
   async function handleRemove(share) {
     setListError('')
+    setJustShared('')
     setRemovingIds((previous) => [...previous, share.id])
     try {
       await onRemoveShare(share.id)
@@ -235,6 +240,7 @@ export default function CampaignSharing({
             const rolePending = pendingRoleIds.includes(share.id)
             const removing = removingIds.includes(share.id)
             const pending = rolePending || removing
+            const isSelf = campaignRole !== 'owner' && share.email === selfEmail
             return (
               <li key={share.id} className="flex items-center gap-2 py-2.5">
                 <span
@@ -244,33 +250,41 @@ export default function CampaignSharing({
                   {share.email}
                 </span>
 
-                <label htmlFor={roleId} className="sr-only">
-                  Access for {share.email}
-                </label>
-                <select
-                  id={roleId}
-                  value={roleOverrides[share.id] ?? share.role}
-                  disabled={pending}
-                  onChange={(event) => handleRoleChange(share, event.target.value)}
-                  className="h-9 rounded-lg border border-line bg-surface px-2 text-xs font-semibold text-ink transition-colors focus:border-cobalt disabled:opacity-50"
-                >
-                  <option value="viewer">Viewer</option>
-                  <option value="editor">Editor</option>
-                </select>
+                {isSelf ? (
+                  <span className="shrink-0 rounded-full bg-amber-soft px-2.5 py-1 text-[11px] font-bold leading-none text-ink">
+                    You · {SHARE_ROLE_LABELS[share.role] ?? 'Viewer'}
+                  </span>
+                ) : (
+                  <>
+                    <label htmlFor={roleId} className="sr-only">
+                      Access for {share.email}
+                    </label>
+                    <select
+                      id={roleId}
+                      value={roleOverrides[share.id] ?? share.role}
+                      disabled={pending}
+                      onChange={(event) => handleRoleChange(share, event.target.value)}
+                      className="h-9 rounded-lg border border-line bg-surface px-2 text-xs font-semibold text-ink transition-colors focus:border-cobalt disabled:opacity-50"
+                    >
+                      <option value="viewer">Viewer</option>
+                      <option value="editor">Editor</option>
+                    </select>
 
-                <button
-                  type="button"
-                  onClick={() => handleRemove(share)}
-                  disabled={pending}
-                  aria-label={`Remove ${share.email}`}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-rose-soft hover:text-rose disabled:opacity-50"
-                >
-                  {removing ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  )}
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemove(share)}
+                      disabled={pending}
+                      aria-label={`Remove ${share.email}`}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-rose-soft hover:text-rose disabled:opacity-50"
+                    >
+                      {removing ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </>
+                )}
               </li>
             )
           })}

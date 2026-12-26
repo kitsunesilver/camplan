@@ -70,7 +70,7 @@ export function validateShareEmail(value, ownEmail) {
     return 'Enter a valid email address.'
   }
   if (ownEmail && email === ownEmail.toLowerCase()) {
-    return 'That is your own email — you already own this campaign.'
+    return "That is your own email — enter a teammate's address."
   }
   return ''
 }
