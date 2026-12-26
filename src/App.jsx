@@ -1,194 +1,242 @@
-import { useState, useEffect } from 'react';
-import { Calendar, DollarSign, LayoutDashboard, LogOut } from 'lucide-react';
-import { INITIAL_CAMPAIGNS } from './data/initialData';
-import AuthScreen from './components/AuthScreen';
-import DashboardView from './components/DashboardView';
-import CalendarView from './components/CalendarView';
-import SpendView from './components/SpendView';
-import CampaignModal from './components/CampaignModal';
-import CampaignDetailModal from './components/CampaignDetailModal';
+import { useEffect, useState } from 'react'
+import { AlertCircle, Loader2, RotateCcw } from 'lucide-react'
+import BrandMark from './components/BrandMark'
+import AppShell from './components/AppShell'
+import AuthScreen from './components/AuthScreen'
+import DashboardView from './components/DashboardView'
+import CalendarView from './components/CalendarView'
+import SpendView from './components/SpendView'
+import CampaignModal from './components/CampaignModal'
+import CampaignDetailModal from './components/CampaignDetailModal'
+import { useAuth } from './hooks/useAuth'
+import { useWorkspace } from './hooks/useWorkspace'
 
-const STORAGE_USER_KEY = 'camplan_user';
-const STORAGE_CAMPAIGNS_KEY = 'camplan_campaigns';
+function SplashScreen() {
+  return (
+    <div className="on-dark grid min-h-screen place-items-center bg-ink text-paper">
+      <div role="status" className="flex flex-col items-center gap-4">
+        <BrandMark onDark />
+        <Loader2 className="h-5 w-5 animate-spin text-amber" aria-hidden="true" />
+        <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-paper/50">
+          Opening your workspace
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function WorkspaceSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex flex-col gap-6 sm:gap-8"
+    >
+      <span className="sr-only">Loading your campaigns…</span>
+      <div className="flex flex-col gap-3">
+        <div className="h-3 w-36 animate-pulse rounded bg-ink/10" />
+        <div className="h-8 w-64 max-w-full animate-pulse rounded-xl bg-ink/10" />
+        <div className="h-4 w-full max-w-lg animate-pulse rounded bg-ink/10" />
+      </div>
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-3xl border border-line bg-line lg:grid-cols-4">
+        {[0, 1, 2, 3].map((item) => (
+          <div key={item} className="h-28 bg-surface p-5">
+            <div className="h-3 w-20 animate-pulse rounded bg-ink/10" />
+            <div className="mt-4 h-7 w-24 animate-pulse rounded bg-ink/10" />
+          </div>
+        ))}
+      </div>
+      <div className="h-52 animate-pulse rounded-3xl bg-ink/10" />
+      <div className="h-44 animate-pulse rounded-3xl bg-surface" />
+    </div>
+  )
+}
+
+function WorkspaceError({ onRetry, retrying }) {
+  return (
+    <div className="rounded-3xl border border-line bg-surface px-5 py-12 text-center">
+      <span
+        aria-hidden="true"
+        className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-rose-soft text-rose"
+      >
+        <AlertCircle className="h-5 w-5" />
+      </span>
+      <h1 className="mt-4 text-xl font-extrabold tracking-[-0.02em] text-ink">
+        We couldn&apos;t load your workspace
+      </h1>
+      <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-muted">
+        Check your connection and try again. Your campaigns are still saved.
+      </p>
+      <button
+        type="button"
+        onClick={onRetry}
+        disabled={retrying}
+        className="mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-full bg-ink px-5 text-sm font-bold text-paper transition-colors hover:bg-ink-soft disabled:opacity-60"
+      >
+        <RotateCcw
+          className={`h-4 w-4 ${retrying ? 'animate-spin' : ''}`}
+          aria-hidden="true"
+        />
+        {retrying ? 'Retrying…' : 'Try again'}
+      </button>
+    </div>
+  )
+}
 
 export default function App() {
-  const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem(STORAGE_USER_KEY);
-    return saved ? JSON.parse(saved) : null;
-  });
+  const { user, loading: authLoading, signOut } = useAuth()
+  const workspace = useWorkspace(user)
 
-  const [campaigns, setCampaigns] = useState(() => {
-    const saved = localStorage.getItem(STORAGE_CAMPAIGNS_KEY);
-    return saved ? JSON.parse(saved) : INITIAL_CAMPAIGNS;
-  });
-
-  const [activeTab, setActiveTab] = useState('dashboard');
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingCampaign, setEditingCampaign] = useState(null);
-  const [selectedCampaignId, setSelectedCampaignId] = useState(null);
+  const [activeTab, setActiveTab] = useState('overview')
+  const [selectedId, setSelectedId] = useState(null)
+  const [editingCampaign, setEditingCampaign] = useState(null)
+  const [isCampaignModalOpen, setCampaignModalOpen] = useState(false)
 
   useEffect(() => {
-    if (user) {
-      localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(user));
-    } else {
-      localStorage.removeItem(STORAGE_USER_KEY);
+    if (!user) {
+      setActiveTab('overview')
+      setSelectedId(null)
+      setEditingCampaign(null)
+      setCampaignModalOpen(false)
     }
-  }, [user]);
+  }, [user])
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_CAMPAIGNS_KEY, JSON.stringify(campaigns));
-  }, [campaigns]);
+  if (authLoading) return <SplashScreen />
+  if (!user) return <AuthScreen />
 
-  if (!user) {
-    return <AuthScreen onSignIn={setUser} />;
+  const hasData = Boolean(workspace.data)
+  const showInitialLoading = workspace.isLoading && !hasData
+  const showInitialError = !workspace.isLoading && workspace.error && !hasData
+  const selectedCampaign =
+    workspace.campaigns.find((campaign) => campaign.id === selectedId) ?? null
+
+  function openNewCampaign() {
+    setEditingCampaign(null)
+    setCampaignModalOpen(true)
   }
 
-  const selectedCampaign =
-    campaigns.find((c) => c.id === selectedCampaignId) || null;
+  function closeCampaignModal() {
+    setCampaignModalOpen(false)
+    setEditingCampaign(null)
+  }
 
-  const handleSaveCampaign = (saved) => {
-    setCampaigns((prev) => {
-      const exists = prev.some((c) => c.id === saved.id);
-      if (exists) {
-        return prev.map((c) => (c.id === saved.id ? saved : c));
-      }
-      return [saved, ...prev];
-    });
-    setEditingCampaign(null);
-  };
+  function openEditFromDetail(campaign) {
+    setSelectedId(null)
+    setEditingCampaign(campaign)
+    setCampaignModalOpen(true)
+  }
 
-  const handleDeleteCampaign = (id) => {
-    setCampaigns((prev) => prev.filter((c) => c.id !== id));
-    setSelectedCampaignId(null);
-  };
+  async function handleSaveCampaign(payload, id) {
+    if (id) {
+      await workspace.updateCampaign(id, payload)
+    } else {
+      await workspace.createCampaign(payload)
+    }
+  }
 
-  const navItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'calendar', label: 'Calendar', icon: Calendar },
-    { id: 'spend', label: 'Spend', icon: DollarSign },
-  ];
+  async function handleDeleteCampaign(id) {
+    await workspace.deleteCampaign(id)
+    setSelectedId(null)
+    setCampaignModalOpen(false)
+    setEditingCampaign(null)
+  }
+
+  async function handleSignOut() {
+    try {
+      await signOut()
+    } catch (error) {
+      console.error('[v0] Sign out failed:', error)
+    }
+  }
+
+  function retryWorkspace() {
+    workspace.mutate().catch((error) => {
+      console.error('[v0] Workspace retry failed:', error)
+    })
+  }
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-20 sm:pb-8">
-      {/* Top Header */}
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <img
-              src="/logo.png"
-              alt="Camplan"
-              className="h-9 w-auto object-contain rounded-lg"
-            />
-            <span className="font-bold text-lg text-slate-900 tracking-tight hidden xs:inline">
-              Camplan
-            </span>
-          </div>
-
-          {/* Desktop Nav */}
-          <nav className="hidden sm:flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
+    <>
+      <AppShell
+        user={user}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        onNewCampaign={openNewCampaign}
+        onSignOut={handleSignOut}
+      >
+        {showInitialLoading ? (
+          <WorkspaceSkeleton />
+        ) : showInitialError ? (
+          <WorkspaceError
+            onRetry={retryWorkspace}
+            retrying={workspace.isValidating}
+          />
+        ) : (
+          <>
+            {workspace.error ? (
+              <div
+                role="alert"
+                className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose/25 bg-rose-soft px-4 py-3 text-sm font-medium text-rose"
+              >
+                <span className="inline-flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  We couldn&apos;t refresh your workspace. Showing the last loaded
+                  campaigns.
+                </span>
                 <button
-                  key={item.id}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-semibold transition cursor-pointer ${
-                    active
-                      ? 'bg-white text-indigo-600 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  type="button"
+                  onClick={retryWorkspace}
+                  className="h-9 rounded-full border border-rose/25 bg-surface px-3.5 text-xs font-bold text-rose transition-colors hover:bg-rose-soft"
                 >
-                  <Icon className="w-4 h-4" />
-                  {item.label}
+                  Retry
                 </button>
-              );
-            })}
-          </nav>
+              </div>
+            ) : null}
 
-          <div className="flex items-center gap-3">
-            <div className="text-right hidden md:block">
-              <p className="text-xs font-semibold text-slate-800">{user.name}</p>
-              <p className="text-[11px] text-slate-500">{user.email}</p>
-            </div>
-            <button
-              onClick={() => setUser(null)}
-              className="p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-              title="Sign out"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </header>
+            {activeTab === 'overview' ? (
+              <DashboardView
+                campaigns={workspace.campaigns}
+                onSelectCampaign={setSelectedId}
+                onNewCampaign={openNewCampaign}
+                onLoadSample={workspace.seedSample}
+              />
+            ) : null}
 
-      {/* Main Content */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
-        {activeTab === 'dashboard' && (
-          <DashboardView
-            campaigns={campaigns}
-            onSelectCampaign={(c) => setSelectedCampaignId(c.id)}
-            onNewCampaign={() => {
-              setEditingCampaign(null);
-              setIsModalOpen(true);
-            }}
-          />
+            {activeTab === 'calendar' ? (
+              <CalendarView
+                campaigns={workspace.campaigns}
+                onSelectCampaign={setSelectedId}
+                onNewCampaign={openNewCampaign}
+              />
+            ) : null}
+
+            {activeTab === 'spend' ? (
+              <SpendView
+                campaigns={workspace.campaigns}
+                onSelectCampaign={setSelectedId}
+                onNewCampaign={openNewCampaign}
+              />
+            ) : null}
+          </>
         )}
-        {activeTab === 'calendar' && (
-          <CalendarView
-            campaigns={campaigns}
-            onSelectCampaign={(c) => setSelectedCampaignId(c.id)}
-          />
-        )}
-        {activeTab === 'spend' && (
-          <SpendView
-            campaigns={campaigns}
-            onSelectCampaign={(c) => setSelectedCampaignId(c.id)}
-          />
-        )}
-      </main>
+      </AppShell>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 flex justify-around py-2 px-2">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center gap-1 px-4 py-1 rounded-xl text-xs font-semibold cursor-pointer ${
-                active ? 'text-indigo-600' : 'text-slate-500'
-              }`}
-            >
-              <Icon className="w-5 h-5" />
-              {item.label}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Modals */}
       <CampaignModal
-        isOpen={isModalOpen}
-        onClose={() => {
-          setIsModalOpen(false);
-          setEditingCampaign(null);
-        }}
+        isOpen={isCampaignModalOpen}
+        onClose={closeCampaignModal}
         onSave={handleSaveCampaign}
         initialCampaign={editingCampaign}
       />
 
       <CampaignDetailModal
         campaign={selectedCampaign}
-        onClose={() => setSelectedCampaignId(null)}
-        onUpdateCampaign={handleSaveCampaign}
-        onEditCampaign={(c) => {
-          setEditingCampaign(c);
-          setIsModalOpen(true);
-        }}
-        onDeleteCampaign={handleDeleteCampaign}
+        onClose={() => setSelectedId(null)}
+        onEdit={openEditFromDetail}
+        onDelete={handleDeleteCampaign}
+        onAddTask={workspace.addTask}
+        onToggleTask={workspace.toggleTask}
+        onDeleteTask={workspace.deleteTask}
       />
-    </div>
-  );
+    </>
+  )
 }

@@ -1,228 +1,604 @@
-import { useState } from 'react';
-import { Calendar, CheckCircle2, Circle, Plus, Trash2, User, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react'
+import {
+  AlertCircle,
+  AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
+  Circle,
+  Clock,
+  Loader2,
+  Plus,
+  Trash2,
+  User,
+  X,
+} from 'lucide-react'
+import Modal from './ui/Modal'
+import StatusPill from './ui/StatusPill'
+import SpendMeter from './ui/SpendMeter'
+import {
+  getSpendSnapshot,
+  validateTaskInput,
+} from '../lib/campaigns'
+import {
+  describeCampaignTiming,
+  formatCurrency,
+  formatDateRange,
+  formatDayMonth,
+  todayISO,
+} from '../lib/dates'
+
+const TASK_INPUT_CLASS =
+  'h-10 w-full rounded-lg border bg-surface px-3 text-sm font-medium text-ink placeholder:font-normal placeholder:text-muted transition-colors focus:border-cobalt'
+
+const TASK_LABEL_CLASS = 'text-[11px] font-bold tracking-wide text-ink/70'
+
+const EMPTY_TASK_FORM = { title: '', owner: '', dueDate: '' }
 
 export default function CampaignDetailModal({
   campaign,
   onClose,
-  onUpdateCampaign,
-  onEditCampaign,
-  onDeleteCampaign,
+  onEdit,
+  onDelete,
+  onAddTask,
+  onToggleTask,
+  onDeleteTask,
 }) {
-  const [taskTitle, setTaskTitle] = useState('');
-  const [taskOwner, setTaskOwner] = useState('');
-  const [taskDue, setTaskDue] = useState(
-    campaign?.endDate || new Date().toISOString().slice(0, 10)
-  );
+  const today = todayISO()
+  const titleId = 'campaign-detail-title'
+  const titleRef = useRef(null)
 
-  if (!campaign) return null;
+  const [taskForm, setTaskForm] = useState(EMPTY_TASK_FORM)
+  const [taskErrors, setTaskErrors] = useState({})
+  const [taskError, setTaskError] = useState('')
+  const [taskListError, setTaskListError] = useState('')
+  const [addingTask, setAddingTask] = useState(false)
+  const [pendingTaskIds, setPendingTaskIds] = useState([])
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
-  const handleAddTask = (e) => {
-    e.preventDefault();
-    if (!taskTitle.trim() || !taskOwner.trim() || !taskDue) return;
-    const newTask = {
-      id: `t-${Date.now()}`,
-      title: taskTitle.trim(),
-      owner: taskOwner.trim(),
-      dueDate: taskDue,
-      done: false,
-    };
-    onUpdateCampaign({
-      ...campaign,
-      tasks: [...(campaign.tasks || []), newTask],
-    });
-    setTaskTitle('');
-    setTaskOwner('');
-  };
+  useEffect(() => {
+    if (!campaign) return
+    const defaultDue = campaign.endDate >= today ? campaign.endDate : today
+    setTaskForm({ title: '', owner: '', dueDate: defaultDue })
+    setTaskErrors({})
+    setTaskError('')
+    setTaskListError('')
+    setAddingTask(false)
+    setPendingTaskIds([])
+    setConfirmDelete(false)
+    setDeleting(false)
+    setDeleteError('')
+    // Only reset when a different campaign opens, not when SWR revalidates it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campaign?.id])
 
-  const toggleTask = (taskId) => {
-    onUpdateCampaign({
-      ...campaign,
-      tasks: campaign.tasks.map((t) =>
-        t.id === taskId ? { ...t, done: !t.done } : t
-      ),
-    });
-  };
+  if (!campaign) {
+    return (
+      <Modal open={false} onClose={onClose} labelledBy={titleId}>
+        {null}
+      </Modal>
+    )
+  }
 
-  const deleteTask = (taskId) => {
-    onUpdateCampaign({
-      ...campaign,
-      tasks: campaign.tasks.filter((t) => t.id !== taskId),
-    });
-  };
+  const spend = getSpendSnapshot(campaign.budget, campaign.actualSpend)
+  const tasks = campaign.tasks
+  const doneCount = tasks.filter((task) => task.done).length
+  const taskPct = tasks.length > 0 ? (doneCount / tasks.length) * 100 : 0
+  const timing = describeCampaignTiming(campaign.startDate, campaign.endDate, today)
+  const usageNote = spend.hasBudget
+    ? `${spend.pct}% of planned budget used`
+    : spend.actual > 0
+      ? 'Spend logged with no planned budget'
+      : 'No planned budget yet'
+  const varianceValue = spend.over
+    ? `-${formatCurrency(Math.abs(spend.variance))}`
+    : formatCurrency(spend.variance)
 
-  const pct = campaign.budget
-    ? Math.min(100, Math.round((campaign.actualSpend / campaign.budget) * 100))
-    : 0;
+  function updateTaskField(name, value) {
+    setTaskForm((previous) => ({ ...previous, [name]: value }))
+    setTaskErrors((previous) => {
+      if (!previous[name]) return previous
+      const next = { ...previous }
+      delete next[name]
+      return next
+    })
+  }
+
+  async function handleAddTask(event) {
+    event.preventDefault()
+
+    const payload = {
+      title: taskForm.title.trim(),
+      owner: taskForm.owner.trim(),
+      dueDate: taskForm.dueDate,
+    }
+    const nextErrors = validateTaskInput(payload)
+
+    if (Object.keys(nextErrors).length > 0) {
+      setTaskErrors(nextErrors)
+      setTaskError('Check the task details and try again.')
+      const firstInvalid = ['title', 'owner', 'dueDate'].find(
+        (field) => nextErrors[field],
+      )
+      if (firstInvalid) document.getElementById(`task-${firstInvalid}`)?.focus()
+      return
+    }
+
+    setAddingTask(true)
+    setTaskError('')
+
+    try {
+      await onAddTask(campaign.id, payload)
+      setTaskForm((previous) => ({ ...previous, title: '' }))
+      setTaskErrors({})
+      titleRef.current?.focus()
+    } catch (error) {
+      console.error('[v0] Adding task failed:', error)
+      setTaskError("We couldn't add that task. Please try again.")
+    } finally {
+      setAddingTask(false)
+    }
+  }
+
+  async function handleToggleTask(task) {
+    setTaskListError('')
+    setPendingTaskIds((previous) => [...previous, task.id])
+    try {
+      await onToggleTask(task.id, !task.done)
+    } catch (error) {
+      console.error('[v0] Updating task failed:', error)
+      setTaskListError("We couldn't update that task. Please try again.")
+    } finally {
+      setPendingTaskIds((previous) => previous.filter((id) => id !== task.id))
+    }
+  }
+
+  async function handleDeleteTask(task) {
+    setTaskListError('')
+    setPendingTaskIds((previous) => [...previous, task.id])
+    try {
+      await onDeleteTask(task.id)
+    } catch (error) {
+      console.error('[v0] Deleting task failed:', error)
+      setTaskListError("We couldn't delete that task. Please try again.")
+    } finally {
+      setPendingTaskIds((previous) => previous.filter((id) => id !== task.id))
+    }
+  }
+
+  async function handleDeleteCampaign() {
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await onDelete(campaign.id)
+      onClose()
+    } catch (error) {
+      console.error('[v0] Deleting campaign failed:', error)
+      setDeleteError("We couldn't delete this campaign. Please try again.")
+      setDeleting(false)
+    }
+  }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full sm:max-w-2xl rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[92vh] flex flex-col">
-        <div className="flex items-start justify-between px-5 py-4 border-b border-slate-100 gap-3">
+    <Modal
+      open={Boolean(campaign)}
+      onClose={onClose}
+      labelledBy={titleId}
+      dismissible={!deleting}
+      size="lg"
+    >
+      <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6 sm:py-5">
+        <div className="min-w-0">
+          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted">
+            Campaign brief
+          </p>
+          <h2
+            id={titleId}
+            className="mt-1 text-balance text-xl font-extrabold leading-tight tracking-[-0.025em] text-ink sm:text-2xl"
+          >
+            {campaign.name}
+          </h2>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <StatusPill status={campaign.status} />
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
+              <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+              {timing}
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={deleting}
+          aria-label="Close dialog"
+          className="-mr-1 -mt-1 grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-paper hover:text-ink disabled:opacity-50"
+        >
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+        <div className="flex flex-col gap-5">
           <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-bold text-slate-900">{campaign.name}</h2>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700">
-                {campaign.status}
+            <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted">
+              Goal
+            </p>
+            <p className="mt-1.5 text-pretty text-[15px] leading-relaxed text-ink/85">
+              {campaign.goal}
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink/80">
+              <CalendarDays className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+              <span className="font-semibold">
+                {formatDateRange(campaign.startDate, campaign.endDate)}
               </span>
             </div>
-            <p className="text-sm text-slate-500 mt-1">{campaign.goal}</p>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="p-5 overflow-y-auto space-y-6">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3.5 rounded-xl">
-            <div>
-              <p className="text-xs text-slate-500">Start</p>
-              <p className="text-sm font-semibold text-slate-800">{campaign.startDate}</p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">End</p>
-              <p className="text-sm font-semibold text-slate-800">{campaign.endDate}</p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Budget</p>
-              <p className="text-sm font-semibold text-slate-800">
-                ${campaign.budget.toLocaleString()}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Actual Spend</p>
-              <p className="text-sm font-semibold text-slate-800">
-                ${campaign.actualSpend.toLocaleString()} ({pct}%)
-              </p>
-            </div>
-          </div>
-
-          <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
-              Channels
-            </h3>
             <div className="flex flex-wrap gap-1.5">
-              {campaign.channels.map((ch) => (
+              {campaign.channels.map((channel) => (
                 <span
-                  key={ch}
-                  className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium"
+                  key={channel}
+                  className="rounded-full border border-line bg-paper px-2.5 py-1 text-[11px] font-semibold leading-none text-ink/70"
                 >
-                  {ch}
+                  {channel}
                 </span>
               ))}
             </div>
           </div>
 
-          <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">
-              Campaign Tasks ({campaign.tasks?.length || 0})
-            </h3>
-
-            <form onSubmit={handleAddTask} className="grid grid-cols-1 sm:grid-cols-12 gap-2 mb-4">
-              <input
-                type="text"
-                placeholder="Task title..."
-                value={taskTitle}
-                onChange={(e) => setTaskTitle(e.target.value)}
-                className="sm:col-span-5 px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <input
-                type="text"
-                placeholder="Owner"
-                value={taskOwner}
-                onChange={(e) => setTaskOwner(e.target.value)}
-                className="sm:col-span-3 px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <input
-                type="date"
-                value={taskDue}
-                onChange={(e) => setTaskDue(e.target.value)}
-                className="sm:col-span-3 px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <button
-                type="submit"
-                className="sm:col-span-1 py-2 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl flex items-center justify-center cursor-pointer"
-                title="Add task"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-            </form>
-
-            <div className="space-y-2">
-              {(!campaign.tasks || campaign.tasks.length === 0) && (
-                <p className="text-sm text-slate-400 text-center py-4">
-                  No tasks yet. Add one above.
-                </p>
-              )}
-              {campaign.tasks?.map((task) => (
-                <div
-                  key={task.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-100 hover:border-slate-200 bg-white"
+          <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+            <dl className="grid grid-cols-2 gap-px bg-line sm:grid-cols-3">
+              <div className="bg-paper/60 p-3.5">
+                <dt className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted">
+                  Planned budget
+                </dt>
+                <dd className="mt-1.5 text-xl font-extrabold leading-none tracking-[-0.03em] text-ink tabular-nums">
+                  {formatCurrency(spend.planned)}
+                </dd>
+              </div>
+              <div className="bg-paper/60 p-3.5">
+                <dt className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted">
+                  Actual spend
+                </dt>
+                <dd className="mt-1.5 text-xl font-extrabold leading-none tracking-[-0.03em] text-ink tabular-nums">
+                  {formatCurrency(spend.actual)}
+                </dd>
+              </div>
+              <div className="col-span-2 bg-paper/60 p-3.5 sm:col-span-1">
+                <dt className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted">
+                  Variance
+                </dt>
+                <dd
+                  className={`mt-1.5 text-xl font-extrabold leading-none tracking-[-0.03em] tabular-nums ${
+                    spend.over ? 'text-rose' : 'text-ink'
+                  }`}
                 >
-                  <button
-                    onClick={() => toggleTask(task.id)}
-                    className="flex items-start gap-3 text-left flex-1 min-w-0 cursor-pointer"
-                  >
-                    {task.done ? (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
-                    ) : (
-                      <Circle className="w-5 h-5 text-slate-300 shrink-0 mt-0.5" />
-                    )}
-                    <div className="min-w-0">
-                      <p
-                        className={`text-sm font-medium truncate ${
-                          task.done ? 'line-through text-slate-400' : 'text-slate-800'
-                        }`}
-                      >
-                        {task.title}
-                      </p>
-                      <div className="flex items-center gap-3 text-xs text-slate-500 mt-0.5">
-                        <span className="inline-flex items-center gap-1">
-                          <User className="w-3 h-3" /> {task.owner}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Calendar className="w-3 h-3" /> {task.dueDate}
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => deleteTask(task.id)}
-                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                  {varianceValue}
+                </dd>
+              </div>
+            </dl>
+            <div className="p-3.5 sm:p-4">
+              <SpendMeter budget={campaign.budget} actual={campaign.actualSpend} />
+              <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted">
+                <span>{usageNote}</span>
+                <span>{formatCurrency(spend.planned)} planned</span>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex items-center justify-between px-5 py-3.5 border-t border-slate-100 bg-slate-50 rounded-b-2xl">
-          <button
-            onClick={() => {
-              onDeleteCampaign(campaign.id);
-              onClose();
-            }}
-            className="text-sm font-medium text-rose-600 hover:text-rose-700 cursor-pointer"
-          >
-            Delete Campaign
-          </button>
-          <div className="flex gap-2">
-            <button
-              onClick={() => {
-                onClose();
-                onEditCampaign(campaign);
-              }}
-              className="px-4 py-2 rounded-xl text-sm font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer"
+          <section aria-labelledby="tasks-heading" className="flex flex-col gap-3.5">
+            <div className="flex items-end justify-between gap-4">
+              <div>
+                <h3
+                  id="tasks-heading"
+                  className="text-base font-extrabold tracking-[-0.02em] text-ink sm:text-lg"
+                >
+                  Tasks
+                </h3>
+                <p className="mt-0.5 text-xs text-muted">
+                  {doneCount} of {tasks.length} done
+                </p>
+              </div>
+              <div
+                role="img"
+                aria-label={`${doneCount} of ${tasks.length} tasks done`}
+                className="mb-1 h-2 w-28 overflow-hidden rounded-full bg-ink/10 sm:w-36"
+              >
+                <div
+                  className="h-full rounded-full bg-ink"
+                  style={{ width: `${taskPct}%` }}
+                />
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleAddTask}
+              noValidate
+              className="rounded-2xl border border-line bg-paper/60 p-3.5"
             >
-              Edit Details
-            </button>
-          </div>
+              <p className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted">
+                Add a task
+              </p>
+              <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                <div className="col-span-2 flex flex-col gap-1">
+                  <label htmlFor="task-title" className={TASK_LABEL_CLASS}>
+                    Task
+                  </label>
+                  <input
+                    ref={titleRef}
+                    id="task-title"
+                    type="text"
+                    required
+                    maxLength={160}
+                    value={taskForm.title}
+                    onChange={(event) => updateTaskField('title', event.target.value)}
+                    placeholder="e.g. Approve the launch email"
+                    aria-invalid={Boolean(taskErrors.title)}
+                    aria-describedby={
+                      taskErrors.title ? 'task-title-error' : undefined
+                    }
+                    className={`${TASK_INPUT_CLASS} ${
+                      taskErrors.title ? 'border-rose' : 'border-line'
+                    }`}
+                  />
+                  {taskErrors.title ? (
+                    <p id="task-title-error" className="text-xs font-medium text-rose">
+                      {taskErrors.title}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="task-owner" className={TASK_LABEL_CLASS}>
+                    Owner
+                  </label>
+                  <input
+                    id="task-owner"
+                    type="text"
+                    required
+                    maxLength={80}
+                    value={taskForm.owner}
+                    onChange={(event) => updateTaskField('owner', event.target.value)}
+                    placeholder="Name"
+                    aria-invalid={Boolean(taskErrors.owner)}
+                    aria-describedby={
+                      taskErrors.owner ? 'task-owner-error' : undefined
+                    }
+                    className={`${TASK_INPUT_CLASS} ${
+                      taskErrors.owner ? 'border-rose' : 'border-line'
+                    }`}
+                  />
+                  {taskErrors.owner ? (
+                    <p id="task-owner-error" className="text-xs font-medium text-rose">
+                      {taskErrors.owner}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="task-dueDate" className={TASK_LABEL_CLASS}>
+                    Due date
+                  </label>
+                  <input
+                    id="task-dueDate"
+                    type="date"
+                    required
+                    value={taskForm.dueDate}
+                    onChange={(event) => updateTaskField('dueDate', event.target.value)}
+                    aria-invalid={Boolean(taskErrors.dueDate)}
+                    aria-describedby={
+                      taskErrors.dueDate ? 'task-dueDate-error' : undefined
+                    }
+                    className={`${TASK_INPUT_CLASS} px-2.5 font-mono text-xs ${
+                      taskErrors.dueDate ? 'border-rose' : 'border-line'
+                    }`}
+                  />
+                  {taskErrors.dueDate ? (
+                    <p id="task-dueDate-error" className="text-xs font-medium text-rose">
+                      {taskErrors.dueDate}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+
+              {taskError ? (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-start gap-2.5 rounded-xl border border-rose/25 bg-rose-soft px-3.5 py-3 text-sm font-medium leading-relaxed text-rose"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{taskError}</span>
+                </div>
+              ) : null}
+
+              <div className="mt-3 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={addingTask}
+                  className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-ink px-4 text-sm font-bold text-paper transition-colors hover:bg-ink-soft disabled:opacity-60 sm:w-auto"
+                >
+                  {addingTask ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  {addingTask ? 'Adding…' : 'Add task'}
+                </button>
+              </div>
+            </form>
+
+            {taskListError ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-xl border border-rose/25 bg-rose-soft px-3.5 py-3 text-sm font-medium leading-relaxed text-rose"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{taskListError}</span>
+              </div>
+            ) : null}
+
+            {tasks.length > 0 ? (
+              <ul className="flex flex-col divide-y divide-line">
+                {tasks.map((task) => {
+                  const isPending = pendingTaskIds.includes(task.id)
+                  const isOverdue = !task.done && task.dueDate < today
+
+                  return (
+                    <li key={task.id} className="flex items-start gap-2 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleTask(task)}
+                        disabled={isPending}
+                        aria-pressed={task.done}
+                        aria-label={
+                          task.done
+                            ? `Mark "${task.title}" as not done`
+                            : `Mark "${task.title}" as done`
+                        }
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink/60 transition-colors hover:bg-paper hover:text-cobalt disabled:opacity-50"
+                      >
+                        {isPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : task.done ? (
+                          <CheckCircle2 className="h-5 w-5 text-cobalt" aria-hidden="true" />
+                        ) : (
+                          <Circle className="h-5 w-5" aria-hidden="true" />
+                        )}
+                      </button>
+
+                      <div className="min-w-0 flex-1 pt-1">
+                        <p
+                          className={`text-pretty text-sm font-bold leading-snug ${
+                            task.done ? 'text-muted line-through' : 'text-ink'
+                          }`}
+                        >
+                          {task.title}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                          <span className="inline-flex items-center gap-1">
+                            <User className="h-3.5 w-3.5" aria-hidden="true" />
+                            {task.owner}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 font-mono text-[11px] ${
+                              isOverdue ? 'font-semibold text-rose' : ''
+                            }`}
+                          >
+                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                            {formatDayMonth(task.dueDate)}
+                            {isOverdue ? ' · Overdue' : ''}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTask(task)}
+                        disabled={isPending}
+                        aria-label={`Delete task: ${task.title}`}
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-rose-soft hover:text-rose disabled:opacity-50"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : (
+              <p className="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
+                No tasks yet. Add the first step above.
+              </p>
+            )}
+          </section>
         </div>
       </div>
-    </div>
-  );
+
+      <div className="border-t border-line bg-surface px-5 pb-5 pt-4 sm:px-6">
+        {confirmDelete ? (
+          <div className="flex flex-col gap-3">
+            {deleteError ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-xl border border-rose/25 bg-rose-soft px-3.5 py-3 text-sm font-medium leading-relaxed text-rose"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{deleteError}</span>
+              </div>
+            ) : null}
+
+            <div className="flex items-start gap-2.5 rounded-xl border border-rose/25 bg-rose-soft px-3.5 py-3 text-sm font-medium leading-relaxed text-rose">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p>
+                Delete <strong className="font-bold">{campaign.name}</strong>
+                {tasks.length > 0
+                  ? ` and its ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`
+                  : ''}
+                ? This can&apos;t be undone.
+              </p>
+            </div>
+
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDelete(false)
+                  setDeleteError('')
+                }}
+                disabled={deleting}
+                className="h-11 rounded-xl border border-line bg-surface px-4 text-sm font-bold text-ink transition-colors hover:bg-paper disabled:opacity-60"
+              >
+                Keep campaign
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteCampaign}
+                disabled={deleting}
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-rose px-4 text-sm font-bold text-surface transition-colors hover:bg-rose/90 disabled:opacity-60"
+              >
+                {deleting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                )}
+                {deleting ? 'Deleting…' : 'Delete forever'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmDelete(true)
+                setDeleteError('')
+              }}
+              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-bold text-rose transition-colors hover:bg-rose-soft"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              Delete campaign
+            </button>
+
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-11 rounded-xl border border-line bg-surface px-4 text-sm font-bold text-ink transition-colors hover:bg-paper"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => onEdit(campaign)}
+                className="inline-flex h-11 items-center justify-center rounded-xl bg-cobalt px-5 text-sm font-bold text-surface transition-colors hover:bg-cobalt-deep"
+              >
+                Edit details
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Modal>
+  )
 }

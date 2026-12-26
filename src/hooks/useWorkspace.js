@@ -1,0 +1,120 @@
+import { useCallback, useMemo } from 'react'
+import useSWR from 'swr'
+import {
+  createCampaign,
+  deleteCampaign,
+  deleteTask,
+  fetchWorkspace,
+  insertTask,
+  seedSampleCampaigns,
+  setTaskDone,
+  updateCampaign,
+} from '../lib/api'
+import { buildSampleCampaigns } from '../data/sampleCampaigns'
+
+export function useWorkspace(user) {
+  const key = user?.id ? ['workspace', user.id] : null
+
+  const { data, error, isLoading, isValidating, mutate } = useSWR(
+    key,
+    fetchWorkspace,
+    {
+      revalidateOnFocus: true,
+      shouldRetryOnError: false,
+    },
+  )
+
+  const campaigns = useMemo(() => data?.campaigns ?? [], [data])
+
+  const create = useCallback(
+    async (input) => {
+      const id = await createCampaign(input)
+      await mutate()
+      return id
+    },
+    [mutate],
+  )
+
+  const update = useCallback(
+    async (id, input) => {
+      await updateCampaign(id, input)
+      await mutate()
+    },
+    [mutate],
+  )
+
+  const remove = useCallback(
+    async (id) => {
+      await deleteCampaign(id)
+      await mutate()
+    },
+    [mutate],
+  )
+
+  const addTask = useCallback(
+    async (campaignId, input) => {
+      await insertTask(campaignId, input)
+      await mutate()
+    },
+    [mutate],
+  )
+
+  const toggleTask = useCallback(
+    async (taskId, done) => {
+      const optimisticData = (current) => {
+        if (!current) return current
+        return {
+          ...current,
+          campaigns: current.campaigns.map((campaign) => ({
+            ...campaign,
+            tasks: campaign.tasks.map((task) =>
+              task.id === taskId ? { ...task, done } : task,
+            ),
+          })),
+        }
+      }
+
+      await mutate(
+        async () => {
+          await setTaskDone(taskId, done)
+        },
+        {
+          optimisticData,
+          rollbackOnError: true,
+          populateCache: false,
+          revalidate: true,
+        },
+      )
+    },
+    [mutate],
+  )
+
+  const removeTask = useCallback(
+    async (taskId) => {
+      await deleteTask(taskId)
+      await mutate()
+    },
+    [mutate],
+  )
+
+  const seedSample = useCallback(async () => {
+    await seedSampleCampaigns(buildSampleCampaigns())
+    await mutate()
+  }, [mutate])
+
+  return {
+    campaigns,
+    data,
+    error,
+    isLoading,
+    isValidating,
+    mutate,
+    createCampaign: create,
+    updateCampaign: update,
+    deleteCampaign: remove,
+    addTask,
+    toggleTask,
+    deleteTask: removeTask,
+    seedSample,
+  }
+}
