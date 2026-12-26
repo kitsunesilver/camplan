@@ -2,6 +2,7 @@ import { supabase } from './supabase'
 
 const CAMPAIGN_SELECT = `
   id,
+  user_id,
   name,
   goal,
   start_date,
@@ -11,6 +12,7 @@ const CAMPAIGN_SELECT = `
   actual_spend,
   status,
   created_at,
+  campaign_shares ( id, email, role ),
   tasks ( id, campaign_id, title, owner, due_date, done )
 `
 
@@ -32,10 +34,16 @@ function mapTask(row, campaignId) {
   }
 }
 
+function mapShare(row) {
+  return { id: row.id, email: row.email, role: row.role }
+}
+
 function mapCampaign(row) {
   const tasks = Array.isArray(row.tasks) ? row.tasks : []
+  const shares = Array.isArray(row.campaign_shares) ? row.campaign_shares : []
   return {
     id: row.id,
+    ownerId: row.user_id,
     name: row.name,
     goal: row.goal,
     startDate: row.start_date,
@@ -45,6 +53,7 @@ function mapCampaign(row) {
     actualSpend: Number(row.actual_spend),
     status: row.status,
     createdAt: row.created_at,
+    shares: shares.map(mapShare).sort((a, b) => a.email.localeCompare(b.email)),
     tasks: tasks
       .map((task) => mapTask(task, row.id))
       .sort(
@@ -144,6 +153,44 @@ export async function setTaskDone(id, done) {
 export async function deleteTask(id) {
   const client = requireClient()
   const { error } = await client.from('tasks').delete().eq('id', id)
+  if (error) throw error
+}
+
+export async function shareCampaign(campaignId, email, role) {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('campaign_shares')
+    .upsert(
+      { campaign_id: campaignId, email: email.toLowerCase(), role },
+      { onConflict: 'campaign_id,email' },
+    )
+    .select('id, email, role')
+    .single()
+
+  if (error) throw error
+  return mapShare(data)
+}
+
+export async function updateCampaignShare(shareId, role) {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('campaign_shares')
+    .update({ role })
+    .eq('id', shareId)
+    .select('id, email, role')
+    .single()
+
+  if (error) throw error
+  return mapShare(data)
+}
+
+export async function removeCampaignShare(shareId) {
+  const client = requireClient()
+  const { error } = await client
+    .from('campaign_shares')
+    .delete()
+    .eq('id', shareId)
+
   if (error) throw error
 }
 

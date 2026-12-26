@@ -6,10 +6,14 @@ import {
   deleteTask,
   fetchWorkspace,
   insertTask,
+  removeCampaignShare,
   seedSampleCampaigns,
   setTaskDone,
+  shareCampaign as addCampaignShare,
   updateCampaign,
+  updateCampaignShare,
 } from '../lib/api'
+import { getCampaignAccess } from '../lib/campaigns'
 import { buildSampleCampaigns } from '../data/sampleCampaigns'
 
 export function useWorkspace(user) {
@@ -24,7 +28,14 @@ export function useWorkspace(user) {
     },
   )
 
-  const campaigns = useMemo(() => data?.campaigns ?? [], [data])
+  const campaigns = useMemo(
+    () =>
+      (data?.campaigns ?? []).map((campaign) => ({
+        ...campaign,
+        ...getCampaignAccess(campaign, user),
+      })),
+    [data, user],
+  )
 
   const create = useCallback(
     async (input) => {
@@ -97,6 +108,30 @@ export function useWorkspace(user) {
     [mutate],
   )
 
+  const shareCampaign = useCallback(
+    async (campaignId, email, role) => {
+      await addCampaignShare(campaignId, email, role)
+      await mutate()
+    },
+    [mutate],
+  )
+
+  const updateShareRole = useCallback(
+    async (shareId, role) => {
+      await updateCampaignShare(shareId, role)
+      await mutate()
+    },
+    [mutate],
+  )
+
+  const removeShare = useCallback(
+    async (shareId) => {
+      await removeCampaignShare(shareId)
+      await mutate()
+    },
+    [mutate],
+  )
+
   const seedSample = useCallback(async () => {
     await seedSampleCampaigns(buildSampleCampaigns())
     await mutate()
@@ -115,6 +150,9 @@ export function useWorkspace(user) {
     addTask,
     toggleTask,
     deleteTask: removeTask,
+    shareCampaign,
+    updateShareRole,
+    removeShare,
     seedSample,
   }
 }

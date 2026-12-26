@@ -10,6 +10,7 @@ import CampaignModal from './components/CampaignModal'
 import CampaignDetailModal from './components/CampaignDetailModal'
 import { useAuth } from './hooks/useAuth'
 import { useWorkspace } from './hooks/useWorkspace'
+import { canEditCampaign } from './lib/campaigns'
 
 function SplashScreen() {
   return (
@@ -121,6 +122,7 @@ export default function App() {
   }
 
   function openEditFromDetail(campaign) {
+    if (!canEditCampaign(campaign.role)) return
     setSelectedId(null)
     setEditingCampaign(campaign)
     setCampaignModalOpen(true)
@@ -138,6 +140,12 @@ export default function App() {
     await workspace.deleteCampaign(id)
     setSelectedId(null)
     setCampaignModalOpen(false)
+    setEditingCampaign(null)
+  }
+
+  async function handleLeaveCampaign(shareId) {
+    await workspace.removeShare(shareId)
+    setSelectedId(null)
     setEditingCampaign(null)
   }
 
@@ -230,12 +238,17 @@ export default function App() {
 
       <CampaignDetailModal
         campaign={selectedCampaign}
+        currentUserEmail={user.email}
         onClose={() => setSelectedId(null)}
         onEdit={openEditFromDetail}
         onDelete={handleDeleteCampaign}
         onAddTask={workspace.addTask}
         onToggleTask={workspace.toggleTask}
         onDeleteTask={workspace.deleteTask}
+        onShare={workspace.shareCampaign}
+        onChangeShareRole={workspace.updateShareRole}
+        onRemoveShare={workspace.removeShare}
+        onLeave={handleLeaveCampaign}
       />
     </>
   )

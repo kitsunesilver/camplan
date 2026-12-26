@@ -24,7 +24,56 @@ export const STATUS_ORDER = {
   Completed: 3,
 }
 
+export const SHARE_ROLES = ['viewer', 'editor']
+
+export const SHARE_ROLE_LABELS = {
+  owner: 'Owner',
+  editor: 'Editor',
+  viewer: 'Viewer',
+}
+
+export const SHARE_ROLE_DESCRIPTIONS = {
+  viewer: 'Can see the brief, tasks, calendar and spend, but not change anything.',
+  editor: 'Can also edit the campaign details and its tasks.',
+}
+
 const MAX_MONEY = 9999999999.99
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+export function getCampaignAccess(campaign, user) {
+  if (user?.id && campaign.ownerId === user.id) {
+    return { role: 'owner', shareId: null }
+  }
+
+  const email = user?.email?.toLowerCase() ?? ''
+  const share = email
+    ? campaign.shares?.find((item) => item.email === email)
+    : null
+
+  return share
+    ? { role: share.role, shareId: share.id }
+    : { role: null, shareId: null }
+}
+
+export function canEditCampaign(role) {
+  return role === 'owner' || role === 'editor'
+}
+
+export function validateShareEmail(value, ownEmail) {
+  const email = value?.trim().toLowerCase() ?? ''
+  if (!email) return 'Enter the email your teammate signs in with.'
+  if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
+    return 'Enter a valid email address.'
+  }
+  if (email.includes('..') || email.startsWith('.') || email.includes('.@')) {
+    return 'Enter a valid email address.'
+  }
+  if (ownEmail && email === ownEmail.toLowerCase()) {
+    return 'That is your own email — you already own this campaign.'
+  }
+  return ''
+}
 
 export function emptyCampaignInput(today = todayISO()) {
   return {

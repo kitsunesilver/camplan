@@ -1,7 +1,7 @@
-import { ArrowUpRight, CalendarDays } from 'lucide-react'
+import { ArrowUpRight, CalendarDays, Users } from 'lucide-react'
 import StatusPill from './ui/StatusPill'
 import SpendMeter from './ui/SpendMeter'
-import { getSpendSnapshot } from '../lib/campaigns'
+import { SHARE_ROLE_LABELS, getSpendSnapshot } from '../lib/campaigns'
 import {
   describeCampaignTiming,
   formatCurrency,
@@ -14,6 +14,7 @@ export default function CampaignCard({ campaign, today, onSelect }) {
   const taskDone = campaign.tasks.filter((task) => task.done).length
   const taskPct = taskTotal > 0 ? (taskDone / taskTotal) * 100 : 0
   const timing = describeCampaignTiming(campaign.startDate, campaign.endDate, today)
+  const sharedRole = campaign.role && campaign.role !== 'owner' ? campaign.role : null
 
   return (
     <article className="group relative rounded-2xl border border-line bg-surface transition duration-200 hover:border-cobalt/35 hover:shadow-card">
@@ -22,6 +23,12 @@ export default function CampaignCard({ campaign, today, onSelect }) {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill status={campaign.status} />
+              {sharedRole ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-soft px-2 py-1 text-[11px] font-bold leading-none text-ink">
+                  <Users className="h-3 w-3" aria-hidden="true" />
+                  Shared · {SHARE_ROLE_LABELS[sharedRole]}
+                </span>
+              ) : null}
               <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
                 {timing}
               </span>
