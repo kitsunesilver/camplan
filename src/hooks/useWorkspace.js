@@ -8,6 +8,7 @@ import {
   insertTask,
   removeCampaignShare,
   seedSampleCampaigns,
+  setCampaignArchived,
   setTaskDone,
   shareCampaign as addCampaignShare,
   updateCampaign,
@@ -49,6 +50,14 @@ export function useWorkspace(user) {
   const update = useCallback(
     async (id, input) => {
       await updateCampaign(id, input)
+      await mutate()
+    },
+    [mutate],
+  )
+
+  const setArchived = useCallback(
+    async (id, archived) => {
+      await setCampaignArchived(id, archived)
       await mutate()
     },
     [mutate],
@@ -146,6 +155,7 @@ export function useWorkspace(user) {
     mutate,
     createCampaign: create,
     updateCampaign: update,
+    setCampaignArchived: setArchived,
     deleteCampaign: remove,
     addTask,
     toggleTask,

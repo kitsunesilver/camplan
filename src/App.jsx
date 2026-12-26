@@ -110,6 +110,9 @@ export default function App() {
   const showInitialError = !workspace.isLoading && workspace.error && !hasData
   const selectedCampaign =
     workspace.campaigns.find((campaign) => campaign.id === selectedId) ?? null
+  const liveCampaigns = workspace.campaigns.filter(
+    (campaign) => !campaign.archived,
+  )
 
   function openNewCampaign() {
     setEditingCampaign(null)
@@ -207,12 +210,13 @@ export default function App() {
                 onSelectCampaign={setSelectedId}
                 onNewCampaign={openNewCampaign}
                 onLoadSample={workspace.seedSample}
+                onSetArchived={workspace.setCampaignArchived}
               />
             ) : null}
 
             {activeTab === 'calendar' ? (
               <CalendarView
-                campaigns={workspace.campaigns}
+                campaigns={liveCampaigns}
                 onSelectCampaign={setSelectedId}
                 onNewCampaign={openNewCampaign}
               />
@@ -220,7 +224,7 @@ export default function App() {
 
             {activeTab === 'spend' ? (
               <SpendView
-                campaigns={workspace.campaigns}
+                campaigns={liveCampaigns}
                 onSelectCampaign={setSelectedId}
                 onNewCampaign={openNewCampaign}
               />
@@ -242,6 +246,7 @@ export default function App() {
         onClose={() => setSelectedId(null)}
         onEdit={openEditFromDetail}
         onDelete={handleDeleteCampaign}
+        onSetArchived={workspace.setCampaignArchived}
         onAddTask={workspace.addTask}
         onToggleTask={workspace.toggleTask}
         onDeleteTask={workspace.deleteTask}

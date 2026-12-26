@@ -11,6 +11,7 @@ const CAMPAIGN_SELECT = `
   budget,
   actual_spend,
   status,
+  archived_at,
   created_at,
   campaign_shares ( id, email, role ),
   tasks ( id, campaign_id, title, owner, due_date, done )
@@ -52,6 +53,8 @@ function mapCampaign(row) {
     budget: Number(row.budget),
     actualSpend: Number(row.actual_spend),
     status: row.status,
+    archived: Boolean(row.archived_at),
+    archivedAt: row.archived_at ?? null,
     createdAt: row.created_at,
     shares: shares.map(mapShare).sort((a, b) => a.email.localeCompare(b.email)),
     tasks: tasks
@@ -106,6 +109,23 @@ export async function updateCampaign(id, input) {
   const { data, error } = await client
     .from('campaigns')
     .update(toCampaignRow(input))
+    .eq('id', id)
+    .select('id')
+    .single()
+
+  if (error) throw error
+  return data.id
+}
+
+export async function setCampaignArchived(id, archived) {
+  const client = requireClient()
+  const now = new Date().toISOString()
+  const { data, error } = await client
+    .from('campaigns')
+    .update({
+      archived_at: archived ? now : null,
+      updated_at: now,
+    })
     .eq('id', id)
     .select('id')
     .single()

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Loader2, Plus, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { AlertCircle, Loader2, Plus, Sparkles } from 'lucide-react'
 import PageHeader from './PageHeader'
 import RunwayTimeline from './RunwayTimeline'
 import CampaignCard from './CampaignCard'
@@ -211,30 +211,78 @@ export default function DashboardView({
   onSelectCampaign,
   onNewCampaign,
   onLoadSample,
+  onSetArchived,
 }) {
   const [statusFilter, setStatusFilter] = useState('Active')
   const [seeding, setSeeding] = useState(false)
   const [seedError, setSeedError] = useState('')
+  const [restoringIds, setRestoringIds] = useState([])
+  const [restoreError, setRestoreError] = useState('')
 
   const today = todayISO()
-  const stats = useMemo(() => computePortfolio(campaigns), [campaigns])
+  const liveCampaigns = useMemo(
+    () => campaigns.filter((campaign) => !campaign.archived),
+    [campaigns],
+  )
+  const archivedCampaigns = useMemo(
+    () => campaigns.filter((campaign) => campaign.archived),
+    [campaigns],
+  )
+  const stats = useMemo(
+    () => computePortfolio(liveCampaigns),
+    [liveCampaigns],
+  )
   const upcoming = useMemo(
-    () => getUpcomingItems(campaigns, today, 14).slice(0, 5),
-    [campaigns, today],
+    () => getUpcomingItems(liveCampaigns, today, 14).slice(0, 5),
+    [liveCampaigns, today],
   )
 
   const filterCounts = useMemo(() => {
-    const counts = { All: campaigns.length }
-    for (const campaign of campaigns) {
+    const counts = {
+      All: liveCampaigns.length,
+      Archived: archivedCampaigns.length,
+    }
+    for (const campaign of liveCampaigns) {
       counts[campaign.status] = (counts[campaign.status] ?? 0) + 1
     }
     return counts
-  }, [campaigns])
+  }, [liveCampaigns, archivedCampaigns])
 
-  const filtered =
-    statusFilter === 'All'
-      ? campaigns
-      : campaigns.filter((campaign) => campaign.status === statusFilter)
+  const filters =
+    archivedCampaigns.length > 0 || statusFilter === 'Archived'
+      ? [...FILTERS, 'Archived']
+      : FILTERS
+
+  const isArchivedView = statusFilter === 'Archived'
+
+  const filtered = isArchivedView
+    ? archivedCampaigns
+    : statusFilter === 'All'
+      ? liveCampaigns
+      : liveCampaigns.filter((campaign) => campaign.status === statusFilter)
+
+  useEffect(() => {
+    if (
+      statusFilter === 'Archived' &&
+      archivedCampaigns.length === 0 &&
+      campaigns.length > 0
+    ) {
+      setStatusFilter('Completed')
+    }
+  }, [statusFilter, archivedCampaigns.length, campaigns.length])
+
+  async function handleRestore(id) {
+    setRestoreError('')
+    setRestoringIds((previous) => [...previous, id])
+    try {
+      await onSetArchived(id, false)
+    } catch (error) {
+      console.error('[v0] Restoring campaign failed:', error)
+      setRestoreError("We couldn't restore that campaign. Please try again.")
+    } finally {
+      setRestoringIds((previous) => previous.filter((item) => item !== id))
+    }
+  }
 
   async function handleLoadSample() {
     setSeeding(true)
@@ -268,10 +316,10 @@ export default function DashboardView({
         description="What is live, what is due, and what is left to spend — all in one read."
       />
 
-      <MetricsBand stats={stats} totalCount={campaigns.length} />
+      <MetricsBand stats={stats} totalCount={liveCampaigns.length} />
 
       <RunwayTimeline
-        campaigns={campaigns}
+        campaigns={liveCampaigns}
         today={today}
         onSelectCampaign={onSelectCampaign}
       />
@@ -296,7 +344,7 @@ export default function DashboardView({
               aria-label="Filter campaigns by status"
               className="flex flex-wrap gap-1.5"
             >
-              {FILTERS.map((filter) => {
+              {filters.map((filter) => {
                 const isActive = statusFilter === filter
                 return (
                   <button
@@ -324,6 +372,16 @@ export default function DashboardView({
             </div>
           </div>
 
+          {restoreError ? (
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2.5 rounded-xl border border-rose/25 bg-rose-soft px-3.5 py-3 text-sm font-medium leading-relaxed text-rose"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{restoreError}</span>
+            </div>
+          ) : null}
+
           {filtered.length > 0 ? (
             <div className="grid gap-4">
               {filtered.map((campaign) => (
@@ -332,26 +390,36 @@ export default function DashboardView({
                   campaign={campaign}
                   today={today}
                   onSelect={onSelectCampaign}
+                  onRestore={onSetArchived ? handleRestore : undefined}
+                  restoring={restoringIds.includes(campaign.id)}
                 />
               ))}
             </div>
           ) : (
             <div className="rounded-2xl border border-dashed border-line bg-surface px-5 py-10 text-center">
               <p className="text-base font-extrabold tracking-[-0.01em] text-ink">
-                No {statusFilter.toLowerCase()} campaigns right now.
+                {isArchivedView
+                  ? 'Nothing archived yet.'
+                  : `No ${statusFilter.toLowerCase()} campaigns right now.`}
               </p>
               <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-muted">
-                {statusFilter === 'Active'
-                  ? 'Set a draft campaign to Active, or start something new.'
-                  : 'Try another status, or start a new campaign.'}
+                {isArchivedView
+                  ? 'Archive a completed campaign to tuck it away. It stays here whenever you need to look back.'
+                  : statusFilter === 'Active'
+                    ? 'Set a draft campaign to Active, or start something new.'
+                    : 'Try another status, or start a new campaign.'}
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setStatusFilter('All')}
+                  onClick={() =>
+                    setStatusFilter(isArchivedView ? 'Completed' : 'All')
+                  }
                   className="h-10 rounded-full border border-line bg-surface px-4 text-sm font-bold text-ink transition-colors hover:bg-paper"
                 >
-                  View all campaigns
+                  {isArchivedView
+                    ? 'View completed campaigns'
+                    : 'View all campaigns'}
                 </button>
                 <button
                   type="button"

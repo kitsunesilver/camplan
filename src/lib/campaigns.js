@@ -60,6 +60,15 @@ export function canEditCampaign(role) {
   return role === 'owner' || role === 'editor'
 }
 
+export function canArchiveCampaign(campaign) {
+  return (
+    Boolean(campaign) &&
+    !campaign.archived &&
+    campaign.status === 'Completed' &&
+    canEditCampaign(campaign.role)
+  )
+}
+
 export function validateShareEmail(value, ownEmail) {
   const email = value?.trim().toLowerCase() ?? ''
   if (!email) return 'Enter the email your teammate signs in with.'
@@ -183,15 +192,16 @@ export function getSpendSnapshot(budget, actualSpend) {
 }
 
 export function computePortfolio(campaigns) {
-  const active = campaigns.filter((campaign) => campaign.status === 'Active')
+  const live = campaigns.filter((campaign) => !campaign.archived)
+  const active = live.filter((campaign) => campaign.status === 'Active')
 
   const sum = (items, key) =>
     items.reduce((total, item) => total + (Number(item[key]) || 0), 0)
 
   const activeBudget = sum(active, 'budget')
   const activeActual = sum(active, 'actualSpend')
-  const totalBudget = sum(campaigns, 'budget')
-  const totalActual = sum(campaigns, 'actualSpend')
+  const totalBudget = sum(live, 'budget')
+  const totalActual = sum(live, 'actualSpend')
 
   const activeOpenTasks = active.reduce(
     (count, campaign) =>
@@ -219,7 +229,7 @@ export function computePortfolio(campaigns) {
     totalBudget,
     totalActual,
     totalSpend,
-    overBudgetCount: campaigns.filter(
+    overBudgetCount: live.filter(
       (campaign) => Number(campaign.actualSpend) > Number(campaign.budget),
     ).length,
   }
@@ -232,7 +242,7 @@ export function getUpcomingItems(campaigns, today = todayISO(), windowDays = 14)
   const items = []
 
   for (const campaign of campaigns) {
-    if (campaign.status === 'Completed') continue
+    if (campaign.archived || campaign.status === 'Completed') continue
 
     for (const task of campaign.tasks) {
       if (!task.done && task.dueDate <= endWindow) {
@@ -296,6 +306,8 @@ export function buildCalendarEvents(campaigns) {
   }
 
   for (const campaign of campaigns) {
+    if (campaign.archived) continue
+
     const range = formatDateRange(campaign.startDate, campaign.endDate)
 
     add(campaign.startDate, {
